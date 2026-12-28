@@ -5,20 +5,40 @@
 
 ENABLE_FAN_MODE=1
 
-VPC="/sys/bus/platform/devices/VPC2004\:*"
+VPC_SYSFS_ROOT="/sys/bus/platform/devices"
 
-touchpad_id="$(xinput list | grep "Touchpad" | cut -d '=' -f2 | awk '{print $1}')"
+find_vpc_device() {
+    local sysfs_root="${1:-$VPC_SYSFS_ROOT}"
+    local candidate attribute
+    for candidate in "$sysfs_root"/VPC2004:*; do
+        [[ -d "$candidate" ]] || continue
+        for attribute in conservation_mode usb_charging fan_mode fn_lock; do
+            if [[ -e "$candidate/$attribute" ]]; then
+                printf '%s\n' "$candidate"
+                return 0
+            fi
+        done
+    done
+    return 1
+}
+
+VPC_DIR=""
+touchpad_id=""
+
+has_vpc_attribute() {
+    [[ -n "$VPC_DIR" && -f "$VPC_DIR/$1" ]]
+}
 
 get_conservation_mode_status() {
-    cat $VPC/conservation_mode | awk '{print ($1 == "1") ? "On" : "Off"}'
+    cat "$VPC_DIR/conservation_mode" | awk '{print ($1 == "1") ? "On" : "Off"}'
 }
 
 get_usb_charging_status() {
-    cat $VPC/usb_charging | awk '{print ($1 == "1") ? "On" : "Off"}'
+    cat "$VPC_DIR/usb_charging" | awk '{print ($1 == "1") ? "On" : "Off"}'
 }
 
 get_fan_mode_status() {
-    cat $VPC/fan_mode | awk '{
+    cat "$VPC_DIR/fan_mode" | awk '{
         if ($1 == "133" || $1 == "0") print "Super Silent";
         else if ($1 == "1") print "Standard";
         else if ($1 == "2") print "Dust Cleaning";
@@ -27,7 +47,7 @@ get_fan_mode_status() {
 }
 
 get_fn_lock_status() {
-    cat $VPC/fn_lock | awk '{print ($1 == "1") ? "Off" : "On"}'
+    cat "$VPC_DIR/fn_lock" | awk '{print ($1 == "1") ? "Off" : "On"}'
 }
 
 get_camera_status() {
@@ -59,32 +79,37 @@ show_submenu_on_off() {
     show_submenu "$@" "$SUBMENU_ON" "$SUBMENU_OFF"
 }
 
+append_menu_options() {
+    local -n options_ref="$1"
+    has_vpc_attribute conservation_mode && options_ref+=("Conservation Mode" "$(get_conservation_mode_status)")
+    has_vpc_attribute usb_charging && options_ref+=("Always-On USB" "$(get_usb_charging_status)")
+    has_vpc_attribute fan_mode && test "$ENABLE_FAN_MODE" = 1 && options_ref+=("Fan Mode" "$(get_fan_mode_status)")
+    has_vpc_attribute fn_lock && options_ref+=("FN Lock" "$(get_fn_lock_status)")
+    modinfo -n uvcvideo >/dev/null && options_ref+=("Camera" "$(get_camera_status)")
+    which pactl >/dev/null && options_ref+=("Microphone" "$(get_microphone_status)")
+    test -n "$touchpad_id" && options_ref+=("Touchpad" "$(get_touchpad_status)")
+    which nmcli >/dev/null && options_ref+=("WiFi" "$(get_wifi_status)")
+}
+
 main() {
     while :; do
         local options=()
-        test -f $VPC/conservation_mode && options+=("Conservation Mode" "$(get_conservation_mode_status)")
-        test -f $VPC/usb_charging && options+=("Always-On USB" "$(get_usb_charging_status)")
-        test -f $VPC/fan_mode && test "$ENABLE_FAN_MODE" = 1 && options+=("Fan Mode" "$(get_fan_mode_status)")
-        test -f $VPC/fn_lock && options+=("FN Lock" "$(get_fn_lock_status)")
-        modinfo -n uvcvideo >/dev/null && options+=("Camera" "$(get_camera_status)")
-        which pactl >/dev/null && options+=("Microphone" "$(get_microphone_status)")
-        test -n "$touchpad_id" && options+=("Touchpad" "$(get_touchpad_status)")
-        which nmcli >/dev/null && options+=("WiFi" "$(get_wifi_status)")
+        append_menu_options options
 
         local menu="$(zenity --list --title "Lenovo Vantage" --text "Select function:" --column "Function" --column "Status" "${options[@]}" --height 340 --width 350)"
         case "$menu" in
             "Conservation Mode")
                 local submenu="$(show_submenu_on_off "Conservation Mode" "$(get_conservation_mode_status)")"
                 case "$submenu" in
-                    "$SUBMENU_ON") echo "1" | pkexec tee $VPC/conservation_mode ;;
-                    "$SUBMENU_OFF") echo "0" | pkexec tee $VPC/conservation_mode ;;
+                    "$SUBMENU_ON") echo "1" | pkexec tee "$VPC_DIR/conservation_mode" ;;
+                    "$SUBMENU_OFF") echo "0" | pkexec tee "$VPC_DIR/conservation_mode" ;;
                 esac
                 ;;
             "Always-On USB")
                 local submenu="$(show_submenu_on_off "Always-On USB" "$(get_usb_charging_status)")"
                 case "$submenu" in
-                    "$SUBMENU_ON") echo "1" | pkexec tee $VPC/usb_charging ;;
-                    "$SUBMENU_OFF") echo "0" | pkexec tee $VPC/usb_charging ;;
+                    "$SUBMENU_ON") echo "1" | pkexec tee "$VPC_DIR/usb_charging" ;;
+                    "$SUBMENU_OFF") echo "0" | pkexec tee "$VPC_DIR/usb_charging" ;;
                 esac
                 ;;
             "Fan Mode")
@@ -95,17 +120,17 @@ main() {
                     "Efficient Thermal Dissipation" \
                 )"
                 case "$submenu" in
-                    "Super Silent") echo "0" | pkexec tee $VPC/fan_mode ;;
-                    "Standard") echo "1" | pkexec tee $VPC/fan_mode ;;
-                    "Dust Cleaning") echo "2" | pkexec tee $VPC/fan_mode ;;
-                    "Efficient Thermal Dissipation") echo "4" | pkexec tee $VPC/fan_mode ;;
+                    "Super Silent") echo "0" | pkexec tee "$VPC_DIR/fan_mode" ;;
+                    "Standard") echo "1" | pkexec tee "$VPC_DIR/fan_mode" ;;
+                    "Dust Cleaning") echo "2" | pkexec tee "$VPC_DIR/fan_mode" ;;
+                    "Efficient Thermal Dissipation") echo "4" | pkexec tee "$VPC_DIR/fan_mode" ;;
                 esac
                 ;;
             "FN Lock")
                 local submenu="$(show_submenu_on_off "FN Lock" "$(get_fn_lock_status)")"
                 case "$submenu" in
-                    "$SUBMENU_ON") echo "0" | pkexec tee $VPC/fn_lock ;;
-                    "$SUBMENU_OFF") echo "1" | pkexec tee $VPC/fn_lock ;;
+                    "$SUBMENU_ON") echo "0" | pkexec tee "$VPC_DIR/fn_lock" ;;
+                    "$SUBMENU_OFF") echo "1" | pkexec tee "$VPC_DIR/fn_lock" ;;
                 esac
                 ;;
             "Camera")
@@ -146,5 +171,12 @@ main() {
     done
 }
 
-main "$@"
-
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    if VPC_DIR="$(find_vpc_device)"; then
+        :
+    else
+        VPC_DIR=""
+    fi
+    touchpad_id="$(xinput list | grep "Touchpad" | cut -d '=' -f2 | awk '{print $1}')"
+    main "$@"
+fi
