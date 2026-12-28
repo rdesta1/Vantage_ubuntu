@@ -1,4 +1,9 @@
-.PHONY: install uninstall
+.PHONY: install uninstall test
+
+test:
+	bash tests/test_vpc_discovery.sh
+	bash -n vantage.sh tests/test_vpc_discovery.sh
+	git diff --check
 
 install:
 	chmod +x ./install.sh

@@ -64,6 +64,15 @@ To uninstall Lenovo Vantage, you can just run this:
 sudo make uninstall
 ```
 
+## Development / Tests
+
+Run the focused VPC discovery tests, shell syntax checks, and whitespace check
+with:
+
+```bash
+make test
+```
+
 ## :warning: Requirements
 * `zenity`
 * `xorg-xinput` or `xinput`
