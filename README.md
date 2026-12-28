@@ -12,6 +12,37 @@ This shell script helps you to provide [Lenovo Vantage](https://www.lenovo.com/u
 * Touchpad Switch
 * Wi-Fi Switch
 
+## Legion Slim 5 16APH8 compatibility
+
+Platform controls are discovered from the Linux `VPC2004:*` sysfs device and are
+shown only when the corresponding kernel attributes are present. Availability
+depends on the running kernel and firmware; the model's specifications alone do
+not guarantee a control is supported. This application does not configure
+NVIDIA GPU power limits or infer them from reported power readings.
+
+To verify support on the laptop, inspect the kernel-exposed files before using
+the app:
+
+```bash
+printf 'Kernel: '; uname -r
+shopt -s nullglob
+for device in /sys/bus/platform/devices/VPC2004:*; do
+    [[ -d "$device" ]] || continue
+    printf 'Device: %s\n' "$device"
+    for attribute in conservation_mode usb_charging fan_mode fn_lock; do
+        if [[ -r "$device/$attribute" ]]; then
+            printf '%s: ' "$attribute"
+            cat "$device/$attribute"
+        fi
+    done
+done
+```
+
+The app should show only the platform controls for files found above. If no
+device or attributes appear, those controls are unavailable through the
+running kernel/firmware. Do not write values directly to sysfs to probe support;
+the values and available controls must be confirmed on the actual laptop.
+
 ## :computer: Installation
 
 First of all, you need to clone the repository with this command:
